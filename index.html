@@ -109,7 +109,8 @@
         scene.add(directionalLight);
 
         // --- Camera and Controls ---
-        camera.position.z = 9; // Zoomed closer by default
+        const INITIAL_ZOOM = 9; // A constant for the initial zoom level
+        camera.position.z = INITIAL_ZOOM; 
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enabled = false; // Disabled by default
         controls.enableDamping = true;
@@ -242,7 +243,7 @@
             isFollowing = true;
             followBtn.textContent = 'Manual';
             controls.enabled = false;
-            camera.position.set(0, 0, 15);
+            camera.position.set(0, 0, INITIAL_ZOOM); // Aligned with initial zoom
             controls.update();
             updateSpeedDisplay();
         });
