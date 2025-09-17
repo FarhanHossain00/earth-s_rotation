@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Earth Core and Surface Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Inter', sans-serif;
+            background-color: #111827; /* bg-gray-900 */
+            color: #f3f4f6; /* text-gray-100 */
+            overflow: hidden; /* Prevent scrollbars from appearing */
+        }
+        #info-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+            background-color: rgba(17, 24, 39, 0.8);
+            padding: 1rem;
+            border-radius: 0.5rem;
+            max-width: 400px;
+            border: 1px solid rgba(55, 65, 81, 0.5);
+        }
+        #controls-container {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem; /* Reduced gap for a more compact look */
+            background-color: rgba(17, 24, 39, 0.8);
+            padding: 0.5rem 1rem; /* Reduced padding */
+            border-radius: 0.5rem;
+            border: 1px solid rgba(55, 65, 81, 0.5);
+        }
+        .control-button {
+            background-color: #374151; /* bg-gray-700 */
+            color: white;
+            padding: 0.4rem 0.8rem; /* Reduced padding */
+            border-radius: 0.375rem;
+            border: none;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            font-weight: 500;
+            font-size: 0.875rem; /* Smaller font size */
+        }
+        .control-button:hover {
+            background-color: #4b5563; /* bg-gray-600 */
+        }
+        #simulation-canvas {
+            display: block;
+        }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+    <!-- UI Information Panel -->
+    <!-- This section has been removed as requested -->
+
+    <!-- UI Controls -->
+    <div id="controls-container">
+        <button id="play-pause-btn" class="control-button">Pause</button>
+        <button id="core-slower-btn" class="control-button">Core Speed -</button>
+        <span id="speed-display" class="text-white self-center px-4 tabular-nums text-sm"></span>
+        <button id="core-faster-btn" class="control-button">Core Speed +</button>
+        <button id="follow-btn" class="control-button">Manual</button>
+        <button id="reset-btn" class="control-button">Reset</button>
+    </div>
+
+    <!-- Canvas for 3D Rendering -->
+    <canvas id="simulation-canvas"></canvas>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- Basic Setup ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({
+            canvas: document.getElementById('simulation-canvas'),
+            antialias: true,
+        });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+
+        // --- Lighting ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.2);
+        scene.add(ambientLight);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+        directionalLight.position.set(5, 5, 5);
+        scene.add(directionalLight);
+
+        // --- Camera and Controls ---
+        camera.position.z = 9; // Zoomed closer by default
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enabled = false; // Disabled by default
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.minDistance = 5;
+        controls.maxDistance = 50;
+        
+        // --- Creating the Background Reference ---
+        // A group to hold all the background elements so they can be managed together
+        const backgroundGroup = new THREE.Group();
+        
+        // Add a starry background using particles
+        const starGeometry = new THREE.BufferGeometry();
+        const starVertices = [];
+        for (let i = 0; i < 10000; i++) {
+            const x = THREE.MathUtils.randFloatSpread(200);
+            const y = THREE.MathUtils.randFloatSpread(200);
+            const z = THREE.MathUtils.randFloatSpread(200);
+            starVertices.push(x, y, z);
+        }
+        starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+        const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 0.5, sizeAttenuation: true });
+        const stars = new THREE.Points(starGeometry, starMaterial);
+        backgroundGroup.add(stars);
+
+        scene.add(backgroundGroup);
+
+        // --- Creating the Earth Surface (Outer Sphere) ---
+        const surfaceGeometry = new THREE.SphereGeometry(5, 64, 64);
+        // Using a semi-transparent wireframe material to see the core inside
+        const surfaceMaterial = new THREE.MeshStandardMaterial({
+            color: 0x3b82f6, // A nice blue color
+            wireframe: true,
+            transparent: true,
+            opacity: 0.4
+        });
+        const surface = new THREE.Mesh(surfaceGeometry, surfaceMaterial);
+        scene.add(surface);
+
+        // --- Creating the Earth Core (Inner Sphere) ---
+        const coreGeometry = new THREE.SphereGeometry(2.5, 64, 64);
+
+        // Create a canvas texture with stripes to make core rotation visible
+        const coreTextureCanvas = document.createElement('canvas');
+        coreTextureCanvas.width = 256;
+        coreTextureCanvas.height = 256;
+        const context = coreTextureCanvas.getContext('2d');
+        
+        // Draw a checkerboard pattern to highlight rotation in both axes
+        const numBlocks = 16;
+        const blockSize = coreTextureCanvas.width / numBlocks;
+        const color1 = '#8B0000'; // Dark Red
+        const color2 = '#FFD700'; // Gold
+
+        for (let x = 0; x < numBlocks; x++) {
+            for (let y = 0; y < numBlocks; y++) {
+                const color = (x + y) % 2 === 0 ? color1 : color2;
+                context.fillStyle = color;
+                context.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
+            }
+        }
+        
+        const coreTexture = new THREE.CanvasTexture(coreTextureCanvas);
+
+        // Using an emissive material to make it look like it's glowing
+        const coreMaterial = new THREE.MeshStandardMaterial({
+            color: 0xffffff, // Set to white to allow the texture map's colors to show
+            emissive: 0x000000, // Reduced glow color
+            emissiveIntensity: 0.2, // Reduced glow intensity
+            map: coreTexture // Apply the generated texture
+        });
+        const core = new THREE.Mesh(coreGeometry, coreMaterial);
+        scene.add(core);
+        
+        // --- Animation State ---
+        let isPaused = false;
+        let isFollowing = true; // Set to true by default
+        const SURFACE_ROTATION_SPEED = 0.001;
+        const SPEED_INCREMENT = 0.0001;
+        let coreSpeedOffset = 0.0005; // Initial speed is slightly faster than the surface
+        // Ensure core's total speed is always positive (doesn't stop or reverse)
+        const MIN_CORE_SPEED_OFFSET = -SURFACE_ROTATION_SPEED + 0.0001;
+
+        // --- UI Elements & Logic ---
+        const playPauseBtn = document.getElementById('play-pause-btn');
+        const coreSlowerBtn = document.getElementById('core-slower-btn');
+        const coreFasterBtn = document.getElementById('core-faster-btn');
+        const followBtn = document.getElementById('follow-btn');
+        const speedDisplay = document.getElementById('speed-display');
+        const resetBtn = document.getElementById('reset-btn');
+
+        function updateSpeedDisplay() {
+            // Display speed relative to the surface, where 1.00x is the same speed.
+            const relativeSpeed = (SURFACE_ROTATION_SPEED + coreSpeedOffset) / SURFACE_ROTATION_SPEED;
+            speedDisplay.textContent = `Core: ${relativeSpeed.toFixed(2)}x`;
+        }
+
+        playPauseBtn.addEventListener('click', () => {
+            isPaused = !isPaused;
+            playPauseBtn.textContent = isPaused ? 'Play' : 'Pause';
+        });
+
+        coreSlowerBtn.addEventListener('click', () => {
+            coreSpeedOffset = Math.max(MIN_CORE_SPEED_OFFSET, coreSpeedOffset - SPEED_INCREMENT);
+            updateSpeedDisplay();
+        });
+
+        coreFasterBtn.addEventListener('click', () => {
+            coreSpeedOffset += SPEED_INCREMENT;
+            updateSpeedDisplay();
+        });
+
+        followBtn.addEventListener('click', () => {
+            isFollowing = !isFollowing;
+            if (isFollowing) {
+                followBtn.textContent = 'Manual';
+                controls.enabled = false;
+            } else {
+                followBtn.textContent = 'Follow Earth';
+                controls.enabled = true;
+            }
+        });
+
+        resetBtn.addEventListener('click', () => {
+            surface.rotation.set(0, 0, 0);
+            core.rotation.set(0, 0, 0);
+            coreSpeedOffset = 0.0005; // Reset to initial offset
+            isPaused = false;
+            playPauseBtn.textContent = 'Pause';
+            isFollowing = true;
+            followBtn.textContent = 'Manual';
+            controls.enabled = false;
+            camera.position.set(0, 0, 15);
+            controls.update();
+            updateSpeedDisplay();
+        });
+
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!isPaused) {
+                // 1. Constant rotation for the surface
+                surface.rotation.y += SURFACE_ROTATION_SPEED;
+                
+                // 2. Adjustable rotation for the core
+                core.rotation.y += SURFACE_ROTATION_SPEED + coreSpeedOffset;
+
+                // 3. Optional camera follow
+                if (isFollowing) {
+                    const radius = camera.position.distanceTo(new THREE.Vector3(0, 0, 0));
+                    const angle = surface.rotation.y;
+                    camera.position.x = radius * Math.sin(angle);
+                    camera.position.z = radius * Math.cos(angle);
+                    camera.lookAt(0, 0, 0); // Always look at the center
+                }
+            }
+
+            controls.update(); // Update camera controls
+            renderer.render(scene, camera);
+        }
+
+        // --- Handle Window Resizing ---
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Start the animation
+        updateSpeedDisplay(); // Set the initial speed display text
+        animate();
+    </script>
+</body>
+</html>
